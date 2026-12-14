@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kitchen — {{ restaurant.name }}</title>
+<style>
+  :root {
+    --green: #2E7D32; --green-dark: #1B5E20; --green-light: #E8F5E9;
+    --off-white: #FAF8F0; --gold: #C8A03C; --red: #C62828; --red-light: #FFEBEE;
+    --text: #1F2A1F; --muted: #6B7368; --line: #E6E2D6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--off-white); color: var(--text); }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: var(--green); color: #fff; position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 20px; margin: 0; flex: 1; }
+  .pill { font-size: 13px; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.18); }
+  .pill.off { background: var(--red); }
+  header button, header a { font: inherit; font-size: 14px; color: var(--green-dark); background: #fff; border: 0; border-radius: 8px; padding: 8px 12px; cursor: pointer; text-decoration: none; font-weight: 600; }
+  header button.sound-on { background: var(--gold); color: #fff; }
+  main { display: grid; grid-template-columns: repeat(4, minmax(260px, 1fr)); gap: 14px; padding: 14px; align-items: start; }
+  .col h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 4px 4px 10px; display: flex; justify-content: space-between; }
+  .col h2 .count { background: var(--green); color: #fff; border-radius: 999px; padding: 0 9px; font-size: 13px; }
+  .col.new h2 .count { background: var(--red); }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .col.new .card { border: 2px solid var(--red); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(198,40,40,.12); } }
+  .top { display: flex; justify-content: space-between; align-items: baseline; }
+  .num { font-weight: 800; font-size: 17px; }
+  .age { font-size: 13px; color: var(--muted); }
+  .age.late { color: var(--red); font-weight: 700; }
+  .badges { margin: 6px 0; display: flex; gap: 6px; flex-wrap: wrap; }
+  .badge { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--green-light); color: var(--green-dark); }
+  .badge.cod { background: #FFF3E0; color: #E65100; }
+  .badge.jain { background: #FFF8E1; color: #8D6E00; }
+  ul.items { list-style: none; padding: 0; margin: 8px 0; }
+  ul.items li { padding: 4px 0; border-bottom: 1px dashed var(--line); font-size: 15px; }
+  ul.items li:last-child { border-bottom: 0; }
+  .qty { font-weight: 800; color: var(--green-dark); margin-right: 6px; }
+  .opts { display: block; font-size: 12px; color: var(--muted); margin-left: 26px; }
+  .note { background: #FFFDE7; border-radius: 8px; padding: 6px 8px; font-size: 13px; margin: 6px 0; }
+  .cust { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+  .total { font-weight: 800; }
+  .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .actions button, .actions select { font: inherit; font-size: 14px; border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+  .actions button { flex: 1; border: 0; background: var(--green); color: #fff; font-weight: 700; }
+  .actions button.reject { flex: 0; background: #fff; color: var(--red); border: 1.5px solid var(--red); }
+  .actions select { flex: 1 1 100%; border: 1.5px solid var(--line); background: #fff; }
+  .actions button:disabled { opacity: .5; cursor: wait; }
+  .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 24px 8px; border: 1.5px dashed var(--line); border-radius: 14px; }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: #fff; padding: 10px 16px; border-radius: 10px; display: none; z-index: 3; }
+  @media (max-width: 1100px) { main { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 640px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🍃 {{ restaurant.name }} — Kitchen</h1>
+  <span id="conn" class="pill off">Connecting…</span>
+  <button id="soundBtn" title="Browsers only allow sound after a click">🔔 Enable sound</button>
+  <a href="/admin/" target="_blank">Admin</a>
+</header>
+
+<main>
+  <section class="col new"><h2>New <span class="count" id="c-new">0</span></h2><div id="new"></div></section>
+  <section class="col"><h2>In kitchen <span class="count" id="c-kitchen">0</span></h2><div id="kitchen"></div></section>
+  <section class="col"><h2>Ready for pickup <span class="count" id="c-ready">0</span></h2><div id="ready"></div></section>
+  <section class="col"><h2>On the way <span class="count" id="c-out">0</span></h2><div id="out"></div></section>
+</main>
+<div id="toast"></div>
+
+<script>
+(() => {
+  const COLUMNS = {
+    new: ["placed"],
+    kitchen: ["accepted", "preparing"],
+    ready: ["ready"],
+    out: ["picked_up", "out_for_delivery"],
+  };
+  const NEXT = {
+    placed: [["accepted", "✓ Accept"]],
+    accepted: [["preparing", "Start preparing"]],
+    preparing: [["ready", "Mark ready"]],
+  };
+  const ASSIGNABLE = ["accepted", "preparing", "ready"];
+  let orders = [], riders = [], soundOn = false, audioCtx = null;
+
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const csrf = () => (document.cookie.match(/(?:^|; )csrftoken=([^;]+)/) || [])[1] || "";
+  const rupees = (v) => "₹" + Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+
+  function toast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg; t.style.display = "block";
+    clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.style.display = "none"), 3500);
+  }
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, {
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
+      ...opts,
+    });
+    if (res.status === 401 || res.status === 403) { location.href = "/admin/login/?next=/kitchen/"; throw new Error("auth"); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || Object.values(data)[0] || "Request failed");
+    return data;
+  }
+
+  async function load() {
+    try {
+      [orders, riders] = await Promise.all([api("/api/staff/orders/"), api("/api/staff/riders/")]);
+      render();
+    } catch (e) { if (e.message !== "auth") toast("Could not load orders: " + e.message); }
+  }
+
+  function ageText(iso) {
+    const mins = Math.floor((Date.now() - new Date(iso)) / 60000);
+    return { text: mins < 1 ? "just now" : mins < 60 ? `${mins} min ago` : `${Math.floor(mins / 60)} h ${mins % 60} m ago`, mins };
+  }
+
+  function card(o) {
+    const age = ageText(o.created_at);
+    const items = o.items.map((i) => {
+      const opts = [i.variant_name, ...(i.add_ons || []).map((a) => a.name), i.is_jain ? "JAIN – no onion/garlic" : ""].filter(Boolean).join(" • ");
+      return `<li><span class="qty">${i.quantity}×</span>${esc(i.name)}${opts ? `<span class="opts">${esc(opts)}</span>` : ""}</li>`;
+    }).join("");
+    const hasJain = o.items.some((i) => i.is_jain);
+    const pay = o.payment_method === "cod" ? `<span class="badge cod">COD ${rupees(o.total)}</span>` : `<span class="badge">PAID online</span>`;
+
+    let actions = "";
+    for (const [to, label] of NEXT[o.status] || []) actions += `<button data-act="status" data-id="${o.id}" data-to="${to}">${label}</button>`;
+    if (o.status === "placed") actions += `<button class="reject" data-act="status" data-id="${o.id}" data-to="rejected">Reject</button>`;
+    if (ASSIGNABLE.includes(o.status)) {
+      const opts = riders.map((r) =>
+        `<option value="${r.id}" ${r.id === o.rider_id ? "selected" : ""}>${esc(r.name)}${r.is_on_duty ? "" : " (off duty)"} · ${r.active_orders} active</option>`
+      ).join("");
+      actions += `<select data-act="assign" data-id="${o.id}"><option value="">${o.rider_id ? "Change rider…" : "🛵 Assign rider…"}</option>${opts}</select>`;
+    }
+
+    return `<div class="card">
+      <div class="top"><span class="num">${esc(o.order_number)}</span><span class="age ${age.mins >= 20 && o.status !== "out_for_delivery" ? "late" : ""}">${age.text}</span></div>
+      <div class="badges">${pay}${hasJain ? '<span class="badge jain">JAIN</span>' : ""}${o.rider_name ? `<span class="badge">🛵 ${esc(o.rider_name)}</span>` : ""}</div>
+      <ul class="items">${items}</ul>
+      ${o.instructions ? `<div class="note">📝 ${esc(o.instructions)}</div>` : ""}
+      <div class="cust">${esc(o.customer_name || "Customer")} · ${esc(o.customer_phone)} · ${Number(o.distance_km).toFixed(1)} km<br>${esc(o.delivery_address)}</div>
+      <div class="actions">${actions}</div>
+    </div>`;
+  }
+
+  function render() {
+    for (const [col, statuses] of Object.entries(COLUMNS)) {
+      const list = orders.filter((o) => statuses.includes(o.status));
+      document.getElementById(col).innerHTML = list.length ? list.map(card).join("") : '<div class="empty">No orders</div>';
+      document.getElementById("c-" + col).textContent = list.length;
+    }
+    document.title = (orders.some((o) => o.status === "placed") ? "🔴 NEW ORDER — " : "") + "Kitchen — {{ restaurant.name|escapejs }}";
+  }
+
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-act=status]");
+    if (!b) return;
+    if (b.dataset.to === "rejected" && !confirm("Reject this order? The customer will be informed (and refunded if paid online).")) return;
+    b.disabled = true;
+    try { await api(`/api/orders/${b.dataset.id}/status/`, { method: "POST", body: JSON.stringify({ status: b.dataset.to }) }); await load(); }
+    catch (err) { toast(err.message); b.disabled = false; }
+  });
+
+  document.addEventListener("change", async (e) => {
+    const s = e.target.closest("select[data-act=assign]");
+    if (!s || !s.value) return;
+    try { await api(`/api/orders/${s.dataset.id}/assign/`, { method: "POST", body: JSON.stringify({ rider_id: Number(s.value) }) }); toast("Rider assigned"); await load(); }
+    catch (err) { toast(err.message); await load(); }
+  });
+
+  // --- Sound: repeating chime while any order is waiting to be accepted ------------------
+  function chime() {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    [880, 1175, 1568].forEach((freq, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "sine"; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, now + i * 0.18);
+      g.gain.exponentialRampToValueAtTime(0.35, now + i * 0.18 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.18 + 0.35);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(now + i * 0.18); o.stop(now + i * 0.18 + 0.4);
+    });
+  }
+  setInterval(() => { if (soundOn && orders.some((o) => o.status === "placed")) chime(); }, 4000);
+
+  document.getElementById("soundBtn").addEventListener("click", (e) => {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx.resume();
+    soundOn = !soundOn;
+    e.target.textContent = soundOn ? "🔔 Sound ON" : "🔕 Enable sound";
+    e.target.classList.toggle("sound-on", soundOn);
+    if (soundOn) chime();
+  });
+
+  // --- Live updates ------------------------------------------------------------------------
+  function connect(delay = 1000) {
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/kitchen/`);
+    const conn = document.getElementById("conn");
+    ws.onopen = () => { conn.textContent = "● Live"; conn.classList.remove("off"); delay = 1000; load(); };
+    ws.onmessage = (m) => {
+      const ev = JSON.parse(m.data);
+      if (ev.type === "new_order") { toast(`New order ${ev.order_number}!`); if (soundOn) chime(); }
+      if (ev.type === "new_order" || ev.type === "order_update") load();
+    };
+    ws.onclose = () => {
+      conn.textContent = "Reconnecting…"; conn.classList.add("off");
+      setTimeout(() => connect(Math.min(delay * 2, 30000)), delay);
+    };
+  }
+
+  load();
+  connect();
+  setInterval(load, 30000);            // safety net if a message is ever missed
+  setInterval(render, 60000);          // refresh "x min ago"
+})();
+</script>
+</body>
+</html>
